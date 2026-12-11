@@ -51,6 +51,10 @@ The device's platforms share state through `hass.data[DOMAIN]` keys:
 
 Runs on: sensor changes, main thermostat changes, manual actuator changes (tracked by the `_on_by_us` flag), setpoint and mode changes, config switch and select changes, and HA start. It does nothing before the first temperature reading arrives. In `off` mode it does nothing either: `async_set_hvac_mode(OFF)` closes the actuators once, and after that the zone leaves them alone.
 
+**Hold when the zone can't decide** (`_control_blocker`): if the main thermostat is missing, `unavailable`, `unknown` or in a mode that isn't an `HVACMode`, or `_cur_temp` is `None` (no sensor has a numeric reading), control doesn't run. `_async_hold_dampers` leaves the actuators as they are and starts a `HOLD_BEFORE_OPEN` (10 min, in `const.py`) timer. When it fires, `_async_hold_expired` opens them if none is open. The first decision that isn't blocked calls `_async_resume_control`. Off mode, and removing the entity, clear the hold (`_async_clear_hold`). It logs a warning on entering a hold or changing reason (debug only while HA isn't running yet, so startup is quiet), a warning when the timer opens the dampers, and info on recovery.
+
+Sensor averages skip unavailable and non-numeric sensors and are recalculated on every sensor event, unavailable ones included, so a dead sensor drops out. With none left, the temperature or humidity becomes `None`. The main thermostat's `hvac_action` goes through `_parse_hvac_action` (missing or unknown = `off`), and its `temperature` through `_parse_float` (`None` when it has no single target). While the main thermostat is unavailable, `_main_hvac_action` is `None`.
+
 `should_deactivate` (close the damper) is true if any of these holds:
 - **Mode conflict**: the zone is `cool` while the main *mode* is `heat`, or the reverse.
 - **Fan action**: the main action is `fan`:
@@ -87,7 +91,6 @@ Restored on restart: target, low and high setpoints (`extra_restore_state_data` 
 - Open control bugs, also listed in the README's Known limitations:
   - the damper limit can be exceeded (not race-proof)
   - dampers can flap between zones, because opening a lower-priority damper looks like a manual change to that zone
-  - `float(None)` on the main thermostat's `temperature` attribute in its `heat_cool` mode stops re-evaluation when the main thermostat changes
   - there is no hysteresis between closing and reopening
 
 ## Dev notes

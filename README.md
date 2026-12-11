@@ -125,6 +125,8 @@ The climate entity also exposes `actuator_switch`, `cold_tolerance` and `hot_tol
 
 The zone re-checks its damper whenever any of these change: a zone sensor, the main thermostat, the zone's damper switch (when someone else changes it), a setpoint, the mode, the reverse toggle, or a fan mode. Nothing happens until the zone has its first temperature reading.
 
+When a zone has several temperature sensors, a sensor that goes unavailable or stops reporting a number is left out of the average until it's back.
+
 By default the damper is **open**. It is closed when any of the conditions below applies. The one exception is **Auto** mode, where the damper always stays open.
 
 ### Modes
@@ -157,6 +159,14 @@ Smart compares against the setpoint the zone shows for its mode:
 - **Heat/Cool**: warm enough at low + hot tolerance, cool enough at high − cold tolerance. The Reverse toggle swaps low and high.
 
 A zone in Auto mode ignores the fan settings and stays open.
+
+### When a zone can't decide
+
+A zone can't work out what its damper should do while:
+- the main thermostat is unavailable, unknown or missing, or
+- none of its temperature sensors has a valid reading. The card then shows no current temperature.
+
+The zone then leaves its dampers where they are. If this lasts **10 minutes**, it opens them, so the house gets air the way it would without zoning. Once the main thermostat or a sensor is back, the zone takes over again at once. A zone in Off mode is left alone. The log gets one warning when a zone starts holding, another if it opens its dampers, and an info line when it recovers. During startup the zone holds quietly while the main thermostat and sensors load.
 
 ### Damper limit and priority
 
@@ -195,7 +205,7 @@ Suppose the guest bedroom and living room dampers are both closed (2 of 2). When
 
 ## Known limitations
 
-- **The main thermostat should be in Heat or Cool mode.** Heat/Cool zones and the fan settings look at the main thermostat's mode. If the main thermostat runs in its own heat_cool or auto mode, they never close the damper. Also, when the main thermostat has no single target temperature, its changes don't trigger a re-check; zone sensor changes still do.
+- **The main thermostat should be in Heat or Cool mode.** Heat/Cool zones and the fan settings look at the main thermostat's mode. If the main thermostat runs in its own heat_cool or auto mode, they never close the damper.
 - **The damper limit is not fully race-proof.** Switch commands are sent without waiting for them to finish. So zones that close at the same moment, or a zone with several damper switches, can briefly go over the limit.
 - **No gap between closing and reopening.** If a sensor hovers right at the threshold, the damper can open and close often.
 - **Units are fixed to °F.**
@@ -240,6 +250,12 @@ MIT. See [LICENSE](LICENSE).
 Please [open an issue](https://github.com/ssalahi/damper-thermostat/issues) on GitHub.
 
 ## Changelog
+
+### Unreleased
+- A zone whose main thermostat is unavailable, or whose temperature sensors all have no valid reading, now leaves its dampers as they are and opens them after 10 minutes. Before, it logged an error on every update and its dampers stayed wherever they were, with no limit.
+- A temperature or humidity sensor that goes unavailable now drops out of the zone's average. Before, the zone kept using its last reading, even when every sensor was dead.
+- The zone now handles a main thermostat that has no single target temperature, for example in heat_cool or off mode, or that reports no `hvac_action`. Before, these logged an error and the zone stopped reacting to the main thermostat.
+- No more "Main thermostat … not found" warnings during startup.
 
 ### 1.0.3 (unreleased)
 - The zone's action now shows **idle** while its damper is closed, and **off** in Off mode. Before, it always copied the main thermostat's action. The icon follows the same rule.

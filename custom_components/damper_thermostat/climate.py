@@ -11,6 +11,7 @@ from homeassistant.components.climate.const import (
     ClimateEntityFeature,
     HVACAction,
     HVACMode,
+    ATTR_HVAC_ACTION,
     ATTR_TARGET_TEMP_HIGH,
     ATTR_TARGET_TEMP_LOW,
 )
@@ -26,9 +27,17 @@ from homeassistant.const import (
     UnitOfTemperature,
     PRECISION_HALVES
 )
-from homeassistant.core import HomeAssistant, callback, Event, EventStateChangedData
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    CoreState,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import (
@@ -59,6 +68,7 @@ from .const import (
     DEFAULT_TARGET_TEMP_HIGH,
     DEFAULT_PRECISION,
     DEFAULT_MAX_SWITCHES_OFF,
+    HOLD_BEFORE_OPEN,
     HVAC_MODES,
     SUPPORT_FLAGS,
 )
@@ -66,6 +76,25 @@ from .const import (
 from . import get_global_setting
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _parse_float(value: Any) -> float | None:
+    """Return value as a float, or None if it isn't a number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_hvac_action(state: State) -> HVACAction:
+    """Return a thermostat's hvac_action, treating a missing or unknown one as off."""
+    action = state.attributes.get(ATTR_HVAC_ACTION)
+    if action in HVACAction:
+        return HVACAction(action)
+    if action is not None:
+        _LOGGER.debug("%s reports an unknown hvac_action %r", state.entity_id, action)
+    return HVACAction.OFF
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -131,8 +160,8 @@ class DamperThermostat(RestoreClimate):
         self._attr_native_current_temperature = None
         self._attr_current_humidity = None
         # Last action reported by the main thermostat; the zone's own action
-        # is derived from it in the hvac_action property.
-        self._main_hvac_action = HVACAction.OFF
+        # is derived from it in the hvac_action property. None while unknown.
+        self._main_hvac_action: HVACAction | None = HVACAction.OFF
         self._attr_native_temperature_unit = UnitOfTemperature.FAHRENHEIT
         
         # Supported features and modes
@@ -153,11 +182,17 @@ class DamperThermostat(RestoreClimate):
         self._cur_humidity = None
         self._temp_lock = asyncio.Lock()
         self._on_by_us = False
-        self._main_thermostat_target_temperature = self._attr_native_target_temperature
+        self._main_thermostat_target_temperature: float | None = None
+        # Set while the zone can't decide (see _control_blocker): why, the timer
+        # that opens the dampers, and whether a warning was logged.
+        self._hold_reason: str | None = None
+        self._hold_unsub: CALLBACK_TYPE | None = None
+        self._hold_logged = False
 
     async def async_added_to_hass(self) -> None:
         """Run when entity about to be added."""
         await super().async_added_to_hass()
+        self.async_on_remove(self._async_clear_hold)
 
         # Add listeners for temperature sensors
         self.async_on_remove(
@@ -230,75 +265,57 @@ class DamperThermostat(RestoreClimate):
     
     @callback
     def _async_update_temp(self, state) -> None:
-        """Update thermostat with average temperature from all temperature sensors."""
-        try:
-            # Calculate average temperature
-            avg_temp = self._async_calculate_average_sensor_state(self._temperature_sensor_entity_ids)
-            if not avg_temp:
-                # Only log warning if this is not the initial startup call
-                if state is not None:
-                    _LOGGER.warning("No valid temperature readings from any sensors")
-                return None
-            self._cur_temp = avg_temp
-            self._attr_native_current_temperature = avg_temp
-        
-        except Exception as ex:
-            _LOGGER.error("Error updating temperature: %s", ex)
+        """Update the zone temperature: the average of the sensors that have a reading.
+
+        Sensors that are unavailable or not numeric are left out. With none
+        left the temperature becomes None, and control holds the dampers.
+        """
+        avg_temp = self._async_calculate_average_sensor_state(self._temperature_sensor_entity_ids)
+        self._cur_temp = avg_temp
+        self._attr_native_current_temperature = avg_temp
 
     @callback
     def _async_update_humidity(self, state) -> None:
-        """Update thermostat with latest state from humidity sensors."""
-        try:
-             # Calculate average temperature
-            avg_humidity = self._async_calculate_average_sensor_state(self._humidity_sensor_entity_ids)
-            if not avg_humidity:
-                # Only log warning if this is not the initial startup call
-                if state is not None:
-                    _LOGGER.warning("No valid humidity readings from any sensors")
-                return None
-            self._cur_humidity = int(avg_humidity)
-            self._attr_current_humidity = int(avg_humidity)
-
-        except Exception as ex:
-            _LOGGER.error("Error updating humidities: %s", ex)
+        """Update the zone humidity: the average of the sensors that have a reading."""
+        avg_humidity = self._async_calculate_average_sensor_state(self._humidity_sensor_entity_ids)
+        humidity = None if avg_humidity is None else int(avg_humidity)
+        self._cur_humidity = humidity
+        self._attr_current_humidity = humidity
 
     @callback
     def _async_update_main_thermostat_state(self, state) -> None:
-        """Update thermostat action based on main thermostat state."""
-        try:
-            if state is None:
-                state = self.hass.states.get(self._main_thermostat_entity_id)
+        """Track the main thermostat's action and target, then re-run control."""
+        if state is None:
+            state = self.hass.states.get(self._main_thermostat_entity_id)
 
-            if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-                return
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            # Unknown action; the zone shows no action while its damper is open.
+            self._main_hvac_action = None
+            self._main_thermostat_target_temperature = None
+        else:
+            self._main_hvac_action = _parse_hvac_action(state)
+            # None while the main thermostat has no single target (heat_cool, off)
+            self._main_thermostat_target_temperature = _parse_float(
+                state.attributes.get(ATTR_TEMPERATURE)
+            )
 
-            # Map main thermostat's hvac_action to our hvac_action
-            main_action = HVACAction(state.attributes.get("hvac_action", HVACAction.OFF)) if state.attributes else HVACAction.OFF
-            self._main_hvac_action = main_action
-            # Kepp track of main thermostat's target_temperature
-            self._main_thermostat_target_temperature = float(state.attributes.get("temperature", self._attr_native_target_temperature))
-            
-            # Update the current thermostat's based on the main thermostat change
-            task = self.hass.async_create_task(self._async_control_heating_cooling())
-            task.add_done_callback(self._handle_control_task_done)
-        except Exception as ex:
-            _LOGGER.error("Error updating main thermostat state: %s", ex)
-            self._main_hvac_action = HVACAction.OFF
+        task = self.hass.async_create_task(self._async_control_heating_cooling())
+        task.add_done_callback(self._handle_control_task_done)
 
     @callback
     def _async_sensor_changed(self, event: Event[EventStateChangedData]) -> None:
-        """Handle temperature/humidity sensor state changes."""
-        new_state = event.data["new_state"]
-        if new_state is None or new_state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-            return
+        """Handle temperature/humidity sensor state changes.
 
+        A sensor that goes unavailable or is removed is recalculated too, so
+        it drops out of the average instead of leaving its last value behind.
+        """
         entity_id = event.data["entity_id"]
-        
+
         if entity_id in self._temperature_sensor_entity_ids:
-            self._async_update_temp(new_state)
-        elif self._humidity_sensor_entity_ids is not None and entity_id in self._humidity_sensor_entity_ids:
-            self._async_update_humidity(new_state)
-            
+            self._async_update_temp(event.data["new_state"])
+        elif self._humidity_sensor_entity_ids and entity_id in self._humidity_sensor_entity_ids:
+            self._async_update_humidity(event.data["new_state"])
+
         self.async_write_ha_state()
         # Use async_create_task with proper error handling
         task = self.hass.async_create_task(self._async_control_heating_cooling())
@@ -306,12 +323,8 @@ class DamperThermostat(RestoreClimate):
 
     @callback
     def _async_main_thermostat_changed(self, event: Event[EventStateChangedData]) -> None:
-        """Handle main thermostat state changes."""
-        new_state = event.data["new_state"]
-        if new_state is None:
-            return
-            
-        self._async_update_main_thermostat_state(new_state)
+        """Handle main thermostat state changes, including its removal."""
+        self._async_update_main_thermostat_state(event.data["new_state"])
         self.async_write_ha_state()
 
     @callback
@@ -343,23 +356,107 @@ class DamperThermostat(RestoreClimate):
                         self._attr_native_target_temperature,
                     )
 
-                if not self._active or self._attr_hvac_mode == HVACMode.OFF:
+                if not self._active:
                     return
 
+                if self._attr_hvac_mode == HVACMode.OFF:
+                    # The zone leaves its dampers alone in Off mode
+                    self._async_clear_hold()
+                    return
+
+                if (reason := self._control_blocker()) is not None:
+                    self._async_hold_dampers(reason)
+                    return
+
+                self._async_resume_control()
                 await self._async_control_based_on_main_thermostat()
-                
+
         except Exception as ex:
             _LOGGER.error("Error in control heating/cooling: %s", ex)
+
+    def _control_blocker(self) -> str | None:
+        """Return why the zone can't decide what its dampers should do, or None."""
+        main_id = self._main_thermostat_entity_id
+        main_state = self.hass.states.get(main_id)
+        if main_state is None:
+            return f"main thermostat {main_id} was not found"
+        if main_state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return f"main thermostat {main_id} is {main_state.state}"
+        if main_state.state not in HVACMode:
+            return f"main thermostat {main_id} reports an unknown mode '{main_state.state}'"
+        if self._cur_temp is None:
+            return "none of its temperature sensors has a valid reading"
+        return None
+
+    @callback
+    def _async_hold_dampers(self, reason: str) -> None:
+        """Leave the dampers where they are, and open them if it lasts too long."""
+        if reason == self._hold_reason:
+            return
+
+        if self._hold_reason is None:
+            # Open the dampers if the zone still can't decide after the delay
+            self._hold_unsub = async_call_later(
+                self.hass, HOLD_BEFORE_OPEN, self._async_hold_expired
+            )
+
+        self._hold_reason = reason
+        # During startup the main thermostat or the sensors may just not be
+        # loaded yet; only log at warning level once Home Assistant is running.
+        if self.hass.state is CoreState.running:
+            self._hold_logged = True
+            _LOGGER.warning(
+                "%s can't control its dampers: %s. Leaving them as they are, "
+                "and opening them if this lasts %d minutes",
+                self.entity_id,
+                reason,
+                HOLD_BEFORE_OPEN.total_seconds() // 60,
+            )
+        else:
+            _LOGGER.debug("%s holds its dampers during startup: %s", self.entity_id, reason)
+
+    @callback
+    def _async_resume_control(self) -> None:
+        """End a hold, because the zone can decide again."""
+        if self._hold_reason is None:
+            return
+        if self._hold_logged:
+            _LOGGER.info("%s controls its dampers again", self.entity_id)
+        self._async_clear_hold()
+
+    @callback
+    def _async_clear_hold(self) -> None:
+        """Forget any hold and cancel its timer."""
+        if self._hold_unsub is not None:
+            self._hold_unsub()
+            self._hold_unsub = None
+        self._hold_reason = None
+        self._hold_logged = False
+
+    async def _async_hold_expired(self, _now) -> None:
+        """Open the dampers of a zone that still can't decide."""
+        self._hold_unsub = None
+        async with self._temp_lock:
+            if self._hold_reason is None or self._attr_hvac_mode == HVACMode.OFF:
+                return
+            self._hold_logged = True
+            _LOGGER.warning(
+                "%s still can't control its dampers (%s), opening them",
+                self.entity_id,
+                self._hold_reason,
+            )
+            if not self._is_actuator_open():
+                await self._async_actuators_turn_on()
 
     async def _async_control_based_on_main_thermostat(self) -> None:
         """Control actuator based on main thermostat state and our temperature."""
         try:
             main_state = self.hass.states.get(self._main_thermostat_entity_id)
             if main_state is None:
-                _LOGGER.warning("Main thermostat %s not found", self._main_thermostat_entity_id)
+                # _control_blocker() has already checked it, under the same lock
                 return
-                
-            main_action = HVACAction(main_state.attributes.get("hvac_action", HVACAction.OFF))
+
+            main_action = _parse_hvac_action(main_state)
             main_mode = HVACMode(main_state.state)
             
             # Deciding based on the low/high target temp and main thermostat current state
@@ -564,6 +661,8 @@ class DamperThermostat(RestoreClimate):
         """Set hvac mode."""
         if hvac_mode == HVACMode.OFF:
             self._attr_hvac_mode = HVACMode.OFF
+            # Off leaves the dampers alone; a later mode starts a new hold if needed
+            self._async_clear_hold()
             if await self._async_is_device_active():
                 await self._async_actuators_turn_off()
         else:
@@ -670,7 +769,7 @@ class DamperThermostat(RestoreClimate):
         )
 
     @property
-    def hvac_action(self) -> HVACAction:
+    def hvac_action(self) -> HVACAction | None:
         """Return the zone's action.
 
         Air only reaches the zone while its damper is open, so the main

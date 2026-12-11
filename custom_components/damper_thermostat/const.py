@@ -1,4 +1,5 @@
 """Constants for the Damper Thermostat integration."""
+from datetime import timedelta
 from enum import Enum
 
 from homeassistant.components.climate.const import (
@@ -51,6 +52,10 @@ DEFAULT_TARGET_TEMP_LOW = 72
 DEFAULT_TARGET_TEMP_HIGH = 76
 DEFAULT_PRECISION = PRECISION_TENTHS
 DEFAULT_MAX_SWITCHES_OFF = 3
+
+# How long a zone that can't decide (main thermostat unavailable, or no valid
+# temperature reading) leaves its dampers alone before opening them
+HOLD_BEFORE_OPEN = timedelta(minutes=10)
 
 # Supported features
 SUPPORT_FLAGS = (

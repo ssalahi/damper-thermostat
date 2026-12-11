@@ -1,6 +1,5 @@
 # Smart Damper Thermostat for Home Assistant
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/custom-components/hacs)
 [![GitHub release](https://img.shields.io/github/release/ssalahi/damper-thermostat.svg)](https://github.com/ssalahi/damper-thermostat/releases)
 
 A Home Assistant custom integration for zoned HVAC systems that use motorized duct dampers. Each zone gets its own virtual thermostat. That thermostat follows your **main thermostat** and opens or closes the zone's **damper switches**, based on the zone's own temperature and what the main system is doing.
@@ -37,15 +36,22 @@ Zoned systems use motorized dampers in the ductwork to send conditioned air only
 
 Temperatures are handled in **°F**.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
-### HACS (recommended)
+### Marketplace (recommended)
 
-1. Open **HACS** in Home Assistant.
-2. Open the menu (⋮) in the top right and choose **Custom repositories**.
-3. Add `https://github.com/ssalahi/damper-thermostat` with the type **Integration**.
-4. Search for **Damper Thermostat**, open it, and click **Download**.
-5. Restart Home Assistant.
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=ssalahi&repository=damper-thermostat&category=integration)
+
+Damper Thermostat isn't in the Marketplace catalog yet, so you add it from its link. Select the badge above, or do it by hand:
+
+1. In Home Assistant, go to **Settings → Marketplace**.
+2. Select **Add from link** and enter `ssalahi/damper-thermostat`. The Marketplace asks you to connect GitHub first if you haven't yet.
+3. Open **Damper Thermostat** and install it.
+
+You don't need to restart after the first install. Updates appear under **Settings → Updates**, and the Marketplace asks you to restart after one.
+
+If you installed it with HACS before Home Assistant 2026.11, there's nothing to do. The Marketplace took it over and keeps updating it.
 
 ### Manual
 
@@ -55,6 +61,7 @@ Temperatures are handled in **°F**.
    ./install.sh /path/to/homeassistant/config
    ```
 3. Restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
@@ -252,6 +259,7 @@ Please [open an issue](https://github.com/ssalahi/damper-thermostat/issues) on G
 ## Changelog
 
 ### Unreleased
+- Installs through the Home Assistant Marketplace, which replaced HACS in 2026.11. The manifest now lists the Climate › Thermostats & heating category for the Marketplace filters, and `hacs.json` no longer has keys the Marketplace ignores.
 - A zone whose main thermostat is unavailable, or whose temperature sensors all have no valid reading, now leaves its dampers as they are and opens them after 10 minutes. Before, it logged an error on every update and its dampers stayed wherever they were, with no limit.
 - A temperature or humidity sensor that goes unavailable now drops out of the zone's average. Before, the zone kept using its last reading, even when every sensor was dead.
 - The zone now handles a main thermostat that has no single target temperature, for example in heat_cool or off mode, or that reports no `hvac_action`. Before, these logged an error and the zone stopped reacting to the main thermostat.

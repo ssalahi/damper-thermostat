@@ -14,9 +14,9 @@ You need Home Assistant **2026.11.0** or newer, and these entities:
 **Optional**
 - **Humidity sensors**: device class `humidity` (for example `sensor.living_room_humidity`). They are shown on the thermostat but not used for control.
 
-## 1. Install and restart
+## 1. Install
 
-Install through HACS (custom repository `https://github.com/ssalahi/damper-thermostat`, type **Integration**), or copy `custom_components/damper_thermostat` into your config folder. Then restart Home Assistant.
+Install from the Marketplace: go to **Settings → Marketplace → Add from link**, enter `ssalahi/damper-thermostat`, and install **Damper Thermostat**. No restart is needed. Or copy `custom_components/damper_thermostat` into your config folder and restart Home Assistant.
 
 ## 2. Create the Global Settings (once)
 
@@ -63,7 +63,7 @@ Change **setpoints** and **mode** on the thermostat card. Set the **reverse togg
 ## Troubleshooting
 
 **Can't find the integration?**
-Restart Home Assistant after installing, and check that the files are in `config/custom_components/damper_thermostat/`.
+If you installed by hand, restart Home Assistant, and check that the files are in `config/custom_components/damper_thermostat/`.
 
 **"Actuator Switch should be added to the global list first"**
 Open Global Settings → **Configure**, add the switch to the list, then add the zone again.

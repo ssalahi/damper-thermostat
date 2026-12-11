@@ -1,6 +1,7 @@
 {
   "domain": "damper_thermostat",
   "name": "Damper Thermostat",
+  "categories": ["climate.thermostats_heating"],
   "codeowners": ["@ssalahi"],
   "config_flow": true,
   "dependencies": [],

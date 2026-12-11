@@ -4,13 +4,13 @@ Project context for working in this repository.
 
 ## What this is
 
-**Damper Thermostat** (`damper_thermostat`): a Home Assistant custom integration, distributed through HACS, for zoned HVAC systems that use motorized duct dampers. Each config entry creates a virtual per-zone thermostat. It does **not** drive the furnace or AC. It watches a **main thermostat** (`climate.*`) and opens or closes the zone's **damper switches** (`switch.*`) depending on the zone temperature (the average of one or more sensors) and on what the main system is doing.
+**Damper Thermostat** (`damper_thermostat`): a Home Assistant custom integration, distributed through the Home Assistant Marketplace (built into HA since 2026.11, replacing HACS; installed by users from a link, it's not in the public catalog), for zoned HVAC systems that use motorized duct dampers. Each config entry creates a virtual per-zone thermostat. It does **not** drive the furnace or AC. It watches a **main thermostat** (`climate.*`) and opens or closes the zone's **damper switches** (`switch.*`) depending on the zone temperature (the average of one or more sensors) and on what the main system is doing.
 
 - Platforms: `climate`, `switch`, `sensor`, `select`
 - `integration_type: device`, `iot_class: local_polling`. There are no external requirements and no YAML setup (config flow only).
 - Minimum Home Assistant version: **2026.11.0** (`hacs.json`). Use current HA APIs freely and don't add backward-compat shims for older cores.
 - Units are hard-coded to **°F**. Precision is 0.1 and the setpoint step is 0.5.
-- CI: [.github/workflows/hassfest.yaml](.github/workflows/hassfest.yaml) runs hassfest on push, on PR, and nightly. There are **no tests** in the repo.
+- CI: [.github/workflows/hassfest.yaml](.github/workflows/hassfest.yaml) runs hassfest and [.github/workflows/validate.yaml](.github/workflows/validate.yaml) runs the HACS action (`category: integration`, ignoring `description topics` because the GitHub repo has neither yet). Both run on push, on PR, nightly, and by hand. GitHub disables scheduled workflows after 60 days without repo activity; the hassfest one had been disabled that way and was re-enabled on 2026-12-11. There are **no tests** in the repo.
 
 ## Layout
 
@@ -26,7 +26,7 @@ Project context for working in this repository.
 | `translations/en.json` | UI strings for the config and options steps |
 | `custom_components/damper_thermostat/brand/` | Icons Home Assistant shows: `icon.png` (256), `icon@2x.png` (512), `dark_icon*.png`, plus SVG sources. The design is a louvered damper inside a split warm/cool thermostat dial with a setpoint knob. Duct grey `#455A64` (dark theme `#B0BEC5`), warm `#FF7020`, cool `#1E88E5`. |
 | `images/icon.png`, `images/icon.svg`, `custom_components/damper_thermostat/icon.png` | Copies of the same icon (not referenced anywhere) |
-| `README.md`, `SETUP_GUIDE.md`, `info.md` | User docs (`info.md` is the short HACS summary) |
+| `README.md`, `SETUP_GUIDE.md` | User docs. The Marketplace shows `README.md`; its Installation section is wrapped in `<!-- ha-marketplace:exclude-start/end -->` so it only shows on GitHub |
 | `custom_components/damper_thermostat/CONFIG_FLOW_README.md` | Developer notes on the config and options flows |
 | `install.sh` | Manual install. Copies the component into `<ha-config>/custom_components/` |
 
@@ -83,7 +83,7 @@ Restored on restart: target, low and high setpoints (`extra_restore_state_data` 
 ## Known gaps / gotchas
 
 - Global settings are stored as `{**entry.data, **entry.options}`. Device entities read them only once, at construction. So whenever the global entry is set up or reloaded (for example after an options edit), it schedules a reload of every device entry that is already loaded. Unloading the global entry returns early because it has no platforms.
-- `hacs.json` declares `"filename": "damper_thermostat.zip"` (release-zip install) and lists `domains: ["climate"]` only.
+- `hacs.json` has only `name` and `homeassistant` (the minimum HA version for a release). The Marketplace installs from the files at the release tag. Releases have no zip asset, so don't add `filename` or `zip_release`. `manifest.json` has `categories: ["climate.thermostats_heating"]` for the Marketplace filters and no `connectivity` (core leaves it out for integrations that only calculate). Tags like `V1.0.3` compare equal to manifest `1.0.3` in the Marketplace (AwesomeVersion).
 - `manifest.json` `version` and `DeviceInfo.sw_version` are both `1.0.3` in code. Bump both together, and keep the README changelog in step with GitHub releases (tags look like `V1.0.1`).
 - The select icons only distinguish `Auto` from everything else, so `Smart` shows the "off" icon.
 - `translations/en.json` lists options-flow fields (`reverse_heat_cool_range`, `heat_fan_mode`, `cold_fan_mode`) that are no longer in `OPTIONS_SCHEMA`. They moved to entities.
@@ -96,5 +96,5 @@ Restored on restart: target, low and high setpoints (`extra_restore_state_data` 
 ## Dev notes
 
 - There is no build step. To test, copy the folder into an HA instance (`./install.sh /path/to/ha/config`) and restart. For debug logs, set `logger: logs: custom_components.damper_thermostat: debug`.
-- Local Home Assistant for tests: `.venv/` (gitignored) holds `homeassistant==2026.11.2` on Python 3.14. HA 2026.11 requires Python ≥ 3.14.2. Run checks with `.venv/bin/python`, and put the repo root on `sys.path` to import `custom_components.damper_thermostat`. The system `python3` is Homebrew 3.15, which doesn't have Home Assistant, so don't use it for HA tests. `uv` comes from Homebrew. To recreate the environment: `uv venv .venv --python 3.14 && uv pip install --python .venv/bin/python homeassistant==<latest>`.
-- Validation: the hassfest GitHub Action. Keep `manifest.json` keys sorted after `domain` and `name`.
+- Local Home Assistant for tests: `.venv/` (gitignored) holds `homeassistant==2026.12.2` on Python 3.14. HA 2026.11+ requires Python ≥ 3.14.2. Run checks with `.venv/bin/python`, and put the repo root on `sys.path` to import `custom_components.damper_thermostat`. The system `python3` is Homebrew 3.15, which doesn't have Home Assistant, so don't use it for HA tests. `uv` comes from Homebrew. To recreate the environment: `uv venv .venv --python 3.14 && uv pip install --python .venv/bin/python homeassistant==<latest>`.
+- Validation: the hassfest and HACS GitHub Actions. Keep `manifest.json` keys sorted after `domain` and `name`.

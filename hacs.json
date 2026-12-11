@@ -1,8 +1,4 @@
 {
   "name": "Damper Thermostat",
-  "content_in_root": false,
-  "filename": "damper_thermostat.zip",
-  "render_readme": true,
-  "domains": ["climate"],
   "homeassistant": "2026.11.0"
 }

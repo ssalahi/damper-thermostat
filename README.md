@@ -258,14 +258,14 @@ Please [open an issue](https://github.com/ssalahi/damper-thermostat/issues) on G
 
 ## Changelog
 
-### Unreleased
+### 1.1.0
 - Installs through the Home Assistant Marketplace, which replaced HACS in 2026.11. The manifest now lists the Climate › Thermostats & heating category for the Marketplace filters, and `hacs.json` no longer has keys the Marketplace ignores.
 - A zone whose main thermostat is unavailable, or whose temperature sensors all have no valid reading, now leaves its dampers as they are and opens them after 10 minutes. Before, it logged an error on every update and its dampers stayed wherever they were, with no limit.
 - A temperature or humidity sensor that goes unavailable now drops out of the zone's average. Before, the zone kept using its last reading, even when every sensor was dead.
 - The zone now handles a main thermostat that has no single target temperature, for example in heat_cool or off mode, or that reports no `hvac_action`. Before, these logged an error and the zone stopped reacting to the main thermostat.
 - No more "Main thermostat … not found" warnings during startup.
 
-### 1.0.3 (unreleased)
+### 1.0.3
 - The zone's action now shows **idle** while its damper is closed, and **off** in Off mode. Before, it always copied the main thermostat's action. The icon follows the same rule.
 - Updated the climate entity to Home Assistant's `native_*` temperature API, ahead of the old one being removed in 2027.11. This removes the deprecation warnings from the log. Setpoints are now restored after a restart in the right unit, and dropped if they fall outside the min/max range.
 - Smart fan mode now uses the setpoint the zone shows for its mode. Before, it always used the Heat/Cool low/high setpoints, which are hidden in Heat and Cool mode.

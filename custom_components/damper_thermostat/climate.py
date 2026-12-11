@@ -821,5 +821,5 @@ class DamperThermostat(RestoreClimate):
             name=self._attr_name,
             manufacturer="SSalahi",
             model="Smart Damper Thermostat",
-            sw_version="1.0.3"
+            sw_version="1.1.0"
         )

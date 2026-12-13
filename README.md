@@ -272,7 +272,7 @@ Please [open an issue](https://github.com/ssalahi/damper-thermostat/issues) on G
 
 ## Changelog
 
-### Unreleased
+### 1.2.0
 - Celsius support. Sensor readings are converted from the unit each sensor reports, and the main thermostat's target from Home Assistant's unit. The thermostat card, the setup and options forms, the tolerance sensors and the tolerance attributes show Home Assistant's unit. Before, a Celsius system had its °C readings treated as °F. Settings are still saved in °F, so existing zones keep their values.
 - The zone thermostats support `climate.turn_on`, `climate.turn_off` and `climate.toggle`. Turning on returns to the last mode the zone was in before Off.
 - The Heat Fan Mode and Cold Fan Mode selects show `Auto` instead of `FanMode.AUTO`.

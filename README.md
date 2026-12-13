@@ -34,7 +34,7 @@ Zoned systems use motorized dampers in the ductwork to send conditioned air only
 - At least one temperature sensor per zone (`sensor.*` with device class `temperature`)
 - Optional: humidity sensors (`sensor.*` with device class `humidity`)
 
-Temperatures are handled in **°F**.
+Home Assistant can use °F or °C. The zone converts each sensor reading from the unit the sensor reports, and the main thermostat's target from the unit Home Assistant uses. The thermostat card, the setup forms and the tolerance sensors all show Home Assistant's unit. Settings are saved in °F internally, so switching Home Assistant between °F and °C keeps them.
 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
@@ -96,6 +96,8 @@ The minimum must be lower than the maximum.
 | Target Temperature High | No | Starting high setpoint for Heat/Cool mode | 76°F | 50–99 |
 | Initial HVAC Mode | No | The mode the zone starts in | Auto | heat, cool, auto, heat_cool, off |
 
+The tables give °F values. In a Celsius system the forms show the same values in °C: for example a 74°F target appears as 23.3°C, and a 0.5°F tolerance as 0.28°C.
+
 The low setpoint must be lower than the high setpoint. A set of damper switches can belong to only one zone. Adding a second zone with the same switches is rejected as "already configured".
 
 The initial target temperatures and mode apply only when the zone is first created. After that, change them on the thermostat card. The zone remembers all of its setpoints across restarts: the single target and the low/high, whichever mode it's in.
@@ -120,8 +122,8 @@ All of these belong to the zone's device:
 | Heat Fan Mode | Select | Configuration | Damper behavior while the main system is in Heat mode but only running the fan |
 | Cold Fan Mode | Select | Configuration | Damper behavior while the main system is in Cool mode but only running the fan |
 | Actuator Switch | Sensor | Diagnostic | `Open` if any of the zone's damper switches is on, otherwise `Close` |
-| Cold Tolerance | Sensor | Diagnostic | The configured cold tolerance |
-| Hot Tolerance | Sensor | Diagnostic | The configured hot tolerance |
+| Cold Tolerance | Sensor | Diagnostic | The configured cold tolerance, in Home Assistant's unit |
+| Hot Tolerance | Sensor | Diagnostic | The configured hot tolerance, in Home Assistant's unit |
 
 The climate entity also exposes `actuator_switch`, `cold_tolerance` and `hot_tolerance` as attributes. Its **action** shows what the zone itself is getting:
 - **Off**: the zone is in Off mode.
@@ -147,6 +149,8 @@ In the table, *T* is the zone temperature (the sensor average).
 | **Heat/Cool** | The main thermostat is in Heat mode and heating, and T ≥ low + hot tolerance. Or the main thermostat is in Cool mode and cooling, and T ≤ high − cold tolerance. With **Reverse Heat/Cool Range** on, the setpoints swap: heating runs until T ≥ high + hot tolerance, and cooling until T ≤ low − cold tolerance. |
 | **Auto** | Never. The damper stays open and the main thermostat decides everything. The card shows the main thermostat's target, and the zone target can't be changed in this mode. |
 | **Off** | Switching to Off closes the damper once. After that the zone leaves its damper alone until you pick another mode. |
+
+The zone thermostat also supports turn off, turn on and toggle (`climate.turn_off`, `climate.turn_on`, `climate.toggle`). Turning it on returns it to the mode it was in before Off, even across restarts. A zone that has never been on starts in Auto.
 
 The damper also stays open while the main system is idle (unless one of the rules above applies). It reopens as soon as the closing condition stops being true. There is no extra gap between the close and reopen points.
 
@@ -213,9 +217,19 @@ Suppose the guest bedroom and living room dampers are both closed (2 of 2). When
 ## Known limitations
 
 - **The main thermostat should be in Heat or Cool mode.** Heat/Cool zones and the fan settings look at the main thermostat's mode. If the main thermostat runs in its own heat_cool or auto mode, they never close the damper.
-- **The damper limit is not fully race-proof.** Switch commands are sent without waiting for them to finish. So zones that close at the same moment, or a zone with several damper switches, can briefly go over the limit.
+- **The damper limit can be exceeded.** Switch commands are sent without waiting for them to finish. So when several zones close at the same moment, for example as heating or cooling starts, more dampers than the limit can end up closed. They stay closed until one of those zones wants air again. A zone with several damper switches can go over the limit the same way.
+- **Some dampers aren't counted toward the limit:**
+  - If the Global Settings entry is missing, no limit applies.
+  - A damper that isn't in the global list doesn't count.
+  - A closed damper that is unavailable doesn't count.
+- **Dampers can bounce between zones.** When a zone opens a lower-priority damper to make room, the zone that owns that damper may close it again.
+- **A zone with several dampers can stay partly closed.** If something else closes one of them, the zone doesn't reopen it while another of its dampers is open.
 - **No gap between closing and reopening.** If a sensor hovers right at the threshold, the damper can open and close often.
-- **Units are fixed to °F.**
+- **`climate.set_temperature` ignores `hvac_mode`.** In Auto mode, setting a target temperature has no effect.
+- **Setup accepts some mistakes:**
+  - Two zones whose damper lists overlap. Only an identical list is rejected.
+  - A zone without temperature sensors or damper switches.
+  - A zone picked as its own main thermostat.
 
 ## Troubleshooting
 
@@ -257,6 +271,15 @@ MIT. See [LICENSE](LICENSE).
 Please [open an issue](https://github.com/ssalahi/damper-thermostat/issues) on GitHub.
 
 ## Changelog
+
+### Unreleased
+- Celsius support. Sensor readings are converted from the unit each sensor reports, and the main thermostat's target from Home Assistant's unit. The thermostat card, the setup and options forms, the tolerance sensors and the tolerance attributes show Home Assistant's unit. Before, a Celsius system had its °C readings treated as °F. Settings are still saved in °F, so existing zones keep their values.
+- The zone thermostats support `climate.turn_on`, `climate.turn_off` and `climate.toggle`. Turning on returns to the last mode the zone was in before Off.
+- The Heat Fan Mode and Cold Fan Mode selects show `Auto` instead of `FanMode.AUTO`.
+- After a zone reloads, its first decision now uses the restored Reverse Heat/Cool Range and fan mode settings. Before, it could briefly move the damper the wrong way.
+- In Auto mode, setting a target temperature no longer changes the Heat/Cool target right after a zone is created.
+- Reloading a zone no longer leaves a leftover startup listener behind.
+- Entities no longer poll; they update only when something changes. The tolerance sensors have a unit, and the integration is now classed as calculated.
 
 ### 1.1.0
 - Installs through the Home Assistant Marketplace, which replaced HACS in 2026.11. The manifest now lists the Climate › Thermostats & heating category for the Marketplace filters, and `hacs.json` no longer has keys the Marketplace ignores.

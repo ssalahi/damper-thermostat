@@ -25,7 +25,7 @@ Install from the Marketplace: go to **Settings → Marketplace → Add from link
 3. The first time, it opens **Global Settings**:
    - **Global Actuator Switches List (Priority Order)**: select **every** damper switch in the house. Put the most important zones first.
    - **Global Maximum Switches Off Limit**: the most dampers allowed to be closed at once (default 3).
-   - **Global Minimum / Maximum Temperature**: the setpoint range for all zones (default 60–80°F).
+   - **Global Minimum / Maximum Temperature**: the setpoint range for all zones (default 60–80°F, or 15.6–26.7°C if Home Assistant uses Celsius).
 4. Click **Submit**.
 
 ## 3. Add a zone (repeat for each zone)
@@ -37,7 +37,7 @@ Install from the Marketplace: go to **Settings → Marketplace → Add from link
    - **Humidity Sensor** (optional).
    - **Main Thermostat**.
    - **Actuator Switch**: this zone's damper switch or switches. They must already be in the global list.
-   - **Cold / Hot Tolerance** (optional, default 0.5°F): how far past the target the zone may go before its damper closes (cold while cooling, hot while heating).
+   - **Cold / Hot Tolerance** (optional, default 0.5°F, which is 0.28°C): how far past the target the zone may go before its damper closes (cold while cooling, hot while heating).
    - **Initial target temperatures and HVAC mode** (optional): used only for this first start. The default mode is **Auto**.
 3. Click **Submit**. The zone appears as a device with its own thermostat card.
 

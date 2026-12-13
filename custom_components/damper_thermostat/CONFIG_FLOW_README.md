@@ -13,6 +13,17 @@ All configuration is done through the UI; there is no YAML setup. A single confi
 
 `DamperThermostatConfigFlow` (`VERSION = 1`, `MINOR_VERSION = 1`) handles creation. `DamperThermostatOptionsFlow` (an `OptionsFlowWithReload`) handles edits.
 
+## Units
+
+Every temperature in an entry (`data` and `options`) is stored in **°F**, whatever unit Home Assistant uses. The forms show and accept Home Assistant's unit (`hass.config.units.temperature_unit`):
+
+- The schemas are functions of `hass`: `global_settings_schema(hass)`, `device_schema(hass)` and `options_schema(hass)`. The defaults and `vol.Range` bounds below are in °F. In a Celsius system they are converted, with defaults rounded to 1 decimal (2 for tolerances) and bounds rounded outward to 2 decimals.
+- `_form_values()` converts stored values for the form's defaults and suggested values. `_stored_values()` converts user input back to °F, rounded to 2 decimals, before it's saved. In a °F system both leave values unchanged.
+- The absolute temperatures are `TEMPERATURE_KEYS` (`global_min_temp`, `global_max_temp`, `target_temp`, `target_temp_low`, `target_temp_high`). The tolerances are `TOLERANCE_KEYS` and are converted as differences (0.5 °F = 0.28 °C).
+- Every form passes a `{unit}` description placeholder, so the step descriptions say which unit is in use.
+
+Because entries stay in °F, switching Home Assistant between °F and °C changes only what the forms display.
+
 ## Config flow steps
 
 ### `async_step_user`
@@ -21,7 +32,7 @@ This step decides where the user goes. If no Global Settings entry exists yet, i
 
 ### `async_step_global_settings` (step id `global_settings`)
 
-Schema `GLOBAL_SETTINGS_SCHEMA`:
+Schema `global_settings_schema(hass)` (°F values):
 
 | Key | Required | Selector / type | Default | Range |
 |-----|----------|-----------------|---------|-------|
@@ -30,12 +41,12 @@ Schema `GLOBAL_SETTINGS_SCHEMA`:
 | `global_min_temp` | No | float | 60 | 40–80 |
 | `global_max_temp` | No | float | 80 | 50–100 |
 
-- Validation: `global_min_temp < global_max_temp`. Otherwise the error is `min_temp_must_be_less_than_max_temp`.
+- Validation (on the form values, before conversion): `global_min_temp < global_max_temp`. Otherwise the error is `min_temp_must_be_less_than_max_temp`.
 - Before saving, it sets `entry_type = "global_settings"` and the fixed unique ID. If the entry already exists, the flow aborts with `already_configured`.
 
 ### `async_step_device` (step id `device`)
 
-Schema `STEP_USER_DATA_SCHEMA`:
+Schema `device_schema(hass)` (°F values):
 
 | Key | Required | Selector / type | Default | Range |
 |-----|----------|-----------------|---------|-------|
@@ -73,7 +84,7 @@ This step uses the same schema and validation as the config step, pre-filled wit
 
 ### `async_step_device`
 
-Schema `OPTIONS_SCHEMA`. The editable keys are `name`, `temperature_sensor`, `humidity_sensor`, `main_thermostat`, `actuator_switch`, `cold_tolerance` and `hot_tolerance`.
+Schema `options_schema(hass)`. The editable keys are `name`, `temperature_sensor`, `humidity_sensor`, `main_thermostat`, `actuator_switch`, `cold_tolerance` and `hot_tolerance`.
 
 - It runs the same `actuator_switch_not_in_global` check.
 - If `humidity_sensor` is missing from the input (the user cleared the field), it stores `[]`. Otherwise the entity would fall back to the sensor in `entry.data`.
@@ -104,4 +115,4 @@ The translations file also defines `entity_not_found`, `invalid_name`, `target_t
 
 ## Tests
 
-There are no automated tests yet. CI runs only [hassfest](../../.github/workflows/hassfest.yaml).
+There are no automated tests yet. CI runs [hassfest](../../.github/workflows/hassfest.yaml) and the [HACS action](../../.github/workflows/validate.yaml).

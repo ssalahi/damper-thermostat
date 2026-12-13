@@ -18,6 +18,10 @@ from .const import (
 )
 
 PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SWITCH, Platform.SENSOR, Platform.SELECT]
+# The switch and selects restore their values and publish them in hass.data,
+# where the climate entity reads them. Set them up first, so the climate's
+# first decision uses the restored values rather than the defaults.
+CONFIG_PLATFORMS: list[Platform] = [Platform.SWITCH, Platform.SELECT]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -52,7 +56,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     
     hass.data[DOMAIN][entry.entry_id] = entry.data
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, CONFIG_PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(
+        entry, [platform for platform in PLATFORMS if platform not in CONFIG_PLATFORMS]
+    )
     return True
 
 

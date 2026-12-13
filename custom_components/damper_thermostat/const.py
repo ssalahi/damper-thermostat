@@ -1,6 +1,6 @@
 """Constants for the Damper Thermostat integration."""
 from datetime import timedelta
-from enum import Enum
+from enum import StrEnum
 
 from homeassistant.components.climate.const import (
     HVACMode,
@@ -14,8 +14,12 @@ from homeassistant.const import (
 DOMAIN = "damper_thermostat"
 
 
-class FanMode(str, Enum):
-    """Fan mode options for the damper thermostat."""
+class FanMode(StrEnum):
+    """Fan mode options for the damper thermostat.
+
+    A StrEnum, so a member written as an entity state is its value ("Auto"),
+    not "FanMode.AUTO".
+    """
 
     AUTO = "Auto"
     SMART = "Smart"
@@ -43,7 +47,9 @@ CONF_REVERSE_HEAT_COOL_RANGE = "reverse_heat_cool_range"
 CONF_HEAT_FAN_MODE = "heat_fan_mode"
 CONF_COLD_FAN_MODE = "cold_fan_mode"
 
-# Default values
+# Default values. Every temperature, in the defaults and in the stored config
+# entries, is in °F (tolerances are °F differences). The config flow converts
+# to and from the unit Home Assistant is set to.
 DEFAULT_TOLERANCE = 0.5
 DEFAULT_MIN_TEMP = 60
 DEFAULT_MAX_TEMP = 80
@@ -61,6 +67,8 @@ HOLD_BEFORE_OPEN = timedelta(minutes=10)
 SUPPORT_FLAGS = (
     ClimateEntityFeature.TARGET_TEMPERATURE
     | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
+    | ClimateEntityFeature.TURN_ON
+    | ClimateEntityFeature.TURN_OFF
 )
 
 # Supported HVAC modes

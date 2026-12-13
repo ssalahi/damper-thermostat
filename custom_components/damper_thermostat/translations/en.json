@@ -7,7 +7,7 @@
       },
       "device": {
         "title": "Add Damper Thermostat Device",
-        "description": "Configure a new Damper Thermostat device",
+        "description": "Configure a new Damper Thermostat device. Temperatures are in {unit}.",
         "data": {
           "name": "Name",
           "temperature_sensor": "Temperature Sensor(s)",
@@ -28,7 +28,7 @@
       },
       "global_settings": {
         "title": "Global Settings",
-        "description": "Configure global settings shared by all Damper Thermostat devices",
+        "description": "Configure global settings shared by all Damper Thermostat devices. Temperatures are in {unit}.",
         "data": {
           "global_actuator_switches": "Global Actuator Switches List (Priority Order)",
           "global_max_switches_off": "Global Maximum Switches Off Limit",
@@ -60,7 +60,7 @@
       },
       "global_settings": {
         "title": "Global Settings Options",
-        "description": "Update global settings configuration",
+        "description": "Update global settings configuration. Temperatures are in {unit}.",
         "data": {
           "global_actuator_switches": "Global Actuator Switches List (Priority Order)",
           "global_max_switches_off": "Global Maximum Switches Off Limit",
@@ -70,7 +70,7 @@
       },
       "device": {
         "title": "Device Options",
-        "description": "Update device configuration for {name}",
+        "description": "Update device configuration for {name}. Temperatures are in {unit}.",
         "data": {
           "name": "Name",
           "temperature_sensor": "Temperature Sensor(s)",

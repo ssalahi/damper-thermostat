@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
@@ -58,6 +57,7 @@ class DamperThermostatHeatFanModeSelect(SelectEntity, RestoreEntity):
 
     _attr_entity_category = EntityCategory.CONFIG
     _attr_has_entity_name = True
+    _attr_should_poll = False
     _attr_options: list[str] = FAN_MODE_OPTIONS
 
     def __init__(self, entry_id: str, initial_value: str) -> None:
@@ -125,6 +125,7 @@ class DamperThermostatColdFanModeSelect(SelectEntity, RestoreEntity):
 
     _attr_entity_category = EntityCategory.CONFIG
     _attr_has_entity_name = True
+    _attr_should_poll = False
     _attr_options: list[str] = FAN_MODE_OPTIONS
 
     def __init__(self, entry_id: str, initial_value: str) -> None:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import logging
 from typing import Any
 from types import MappingProxyType
@@ -18,8 +19,8 @@ from homeassistant.components.climate.const import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_TEMPERATURE,
+    ATTR_UNIT_OF_MEASUREMENT,
     CONF_NAME,
-    EVENT_HOMEASSISTANT_START,
     SERVICE_TURN_OFF,
     SERVICE_TURN_ON,
     STATE_UNAVAILABLE,
@@ -39,6 +40,11 @@ from homeassistant.core import (
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.start import async_at_start
+from homeassistant.util.unit_conversion import (
+    TemperatureConverter,
+    TemperatureDeltaConverter,
+)
 
 from .const import (
     DOMAIN,
@@ -96,6 +102,13 @@ def _parse_hvac_action(state: State) -> HVACAction:
     return HVACAction.OFF
 
 
+@dataclass(kw_only=True)
+class DamperThermostatStoredData(ClimateExtraStoredData):
+    """Stored climate data, plus the mode turn_on resumes."""
+
+    last_on_hvac_mode: str | None = None
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
@@ -110,6 +123,9 @@ async def async_setup_entry(
 
 class DamperThermostat(RestoreClimate):
     """Representation of a Damper Thermostat device."""
+
+    # Every value comes from state change events; nothing to poll
+    _attr_should_poll = False
 
     def __init__(self, hass: HomeAssistant, config: dict[str, Any], entry_id: str, options: MappingProxyType[str, Any] = MappingProxyType({})) -> None:
         """Initialize the thermostat."""
@@ -153,8 +169,14 @@ class DamperThermostat(RestoreClimate):
         self._attr_precision = DEFAULT_PRECISION
         self._attr_target_temperature_step = PRECISION_HALVES
         
-        # Set initial HVAC mode
-        self._attr_hvac_mode = options.get(CONF_INITIAL_HVAC_MODE, config.get(CONF_INITIAL_HVAC_MODE, HVACMode.AUTO))
+        # Set initial HVAC mode. The config entry stores a plain string.
+        self._attr_hvac_mode = HVACMode(
+            options.get(CONF_INITIAL_HVAC_MODE, config.get(CONF_INITIAL_HVAC_MODE, HVACMode.AUTO))
+        )
+        # The mode turn_on resumes: the last mode other than off
+        self._last_on_hvac_mode = (
+            self._attr_hvac_mode if self._attr_hvac_mode != HVACMode.OFF else HVACMode.AUTO
+        )
         
         # State variables
         self._attr_native_current_temperature = None
@@ -235,8 +257,15 @@ class DamperThermostat(RestoreClimate):
                 if stored.native_target_temperature_high is not None:
                     self._attr_native_target_temperature_high = stored.native_target_temperature_high
 
-            if old_state.state and old_state.state != STATE_UNKNOWN:
+            if old_state.state in HVACMode:
                 self._attr_hvac_mode = HVACMode(old_state.state)
+
+            if (extra := await self.async_get_last_extra_data()) is not None:
+                last_on = extra.as_dict().get("last_on_hvac_mode")
+                if last_on in HVACMode and last_on != HVACMode.OFF:
+                    self._last_on_hvac_mode = HVACMode(last_on)
+            if self._attr_hvac_mode != HVACMode.OFF:
+                self._last_on_hvac_mode = self._attr_hvac_mode
 
         else:
             # No previous state, set some defaults
@@ -255,14 +284,14 @@ class DamperThermostat(RestoreClimate):
         # Register callback so the reverse switch entity can trigger re-control
         self.hass.data[DOMAIN][f"{self._entry_id}_on_reverse_change"] = self._async_control_heating_cooling
 
-        # Call control logic on startup
-        if self.hass.state == "running":
-            await self._async_control_heating_cooling()
-        else:
-            self.hass.bus.async_listen_once(
-                EVENT_HOMEASSISTANT_START, self._async_control_heating_cooling
-            )
-    
+        # Run control now if Home Assistant is running (a reload), otherwise
+        # once it starts. The listener is removed with the entity.
+        self.async_on_remove(async_at_start(self.hass, self._async_at_start))
+
+    async def _async_at_start(self, _hass: HomeAssistant) -> None:
+        """Run control once Home Assistant has started."""
+        await self._async_control_heating_cooling()
+
     @callback
     def _async_update_temp(self, state) -> None:
         """Update the zone temperature: the average of the sensors that have a reading.
@@ -270,7 +299,9 @@ class DamperThermostat(RestoreClimate):
         Sensors that are unavailable or not numeric are left out. With none
         left the temperature becomes None, and control holds the dampers.
         """
-        avg_temp = self._async_calculate_average_sensor_state(self._temperature_sensor_entity_ids)
+        avg_temp = self._async_calculate_average_sensor_state(
+            self._temperature_sensor_entity_ids, temperature=True
+        )
         self._cur_temp = avg_temp
         self._attr_native_current_temperature = avg_temp
 
@@ -294,9 +325,12 @@ class DamperThermostat(RestoreClimate):
             self._main_thermostat_target_temperature = None
         else:
             self._main_hvac_action = _parse_hvac_action(state)
-            # None while the main thermostat has no single target (heat_cool, off)
-            self._main_thermostat_target_temperature = _parse_float(
-                state.attributes.get(ATTR_TEMPERATURE)
+            # None while the main thermostat has no single target (heat_cool, off).
+            # Its attributes are in temperature_unit, the unit Home Assistant
+            # is set to.
+            self._main_thermostat_target_temperature = self._to_native(
+                _parse_float(state.attributes.get(ATTR_TEMPERATURE)),
+                state.attributes.get("temperature_unit"),
             )
 
         task = self.hass.async_create_task(self._async_control_heating_cooling())
@@ -556,16 +590,38 @@ class DamperThermostat(RestoreClimate):
             _LOGGER.error("Error checking device state: %s", ex)
             return False
     
-    def _async_calculate_average_sensor_state(self, sensor_ids) -> float | None:
-        """Calculate the average state of sensors."""
+    def _to_native(self, value: float | None, unit: str | None) -> float | None:
+        """Convert a temperature in unit to °F, the entity's native unit.
+
+        A missing or unknown unit is taken to be the unit Home Assistant is set to.
+        """
+        if value is None:
+            return None
+        if unit not in TemperatureConverter.VALID_UNITS:
+            unit = self.hass.config.units.temperature_unit
+        return TemperatureConverter.convert(value, unit, self.native_temperature_unit)
+
+    def _async_calculate_average_sensor_state(
+        self, sensor_ids, *, temperature: bool = False
+    ) -> float | None:
+        """Calculate the average state of sensors.
+
+        With temperature, each reading is converted from its sensor's unit to °F.
+        """
         states = []
         for sensor_id in sensor_ids:
             sensor_state = self.hass.states.get(sensor_id)
             if sensor_state is not None and sensor_state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
                 try:
-                    states.append(float(sensor_state.state))
+                    value = float(sensor_state.state)
                 except ValueError as ex:
                     _LOGGER.warning("Unable to parse state from sensor %s: %s", sensor_id, ex)
+                    continue
+                if temperature:
+                    value = self._to_native(
+                        value, sensor_state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+                    )
+                states.append(value)
 
         if not states:
             return None
@@ -667,9 +723,17 @@ class DamperThermostat(RestoreClimate):
                 await self._async_actuators_turn_off()
         else:
             self._attr_hvac_mode = hvac_mode
+            self._last_on_hvac_mode = hvac_mode
             await self._async_control_heating_cooling()
         # Ensure we update the display
         self.async_write_ha_state()
+
+    async def async_turn_on(self) -> None:
+        """Turn the zone on in the mode it was last in before off.
+
+        Home Assistant's default would pick heat_cool, then heat, then cool.
+        """
+        await self.async_set_hvac_mode(self._last_on_hvac_mode)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set new target temperature."""
@@ -723,11 +787,11 @@ class DamperThermostat(RestoreClimate):
         )
 
     @property
-    def supported_features(self) -> float | None:
-        """Return supported feature based on HVACMode"""
+    def supported_features(self) -> ClimateEntityFeature:
+        """Return the features of the current mode: the range only in heat_cool."""
         if self.hvac_mode == HVACMode.HEAT_COOL:
             return self._attr_supported_features
-        return ClimateEntityFeature.TARGET_TEMPERATURE
+        return self._attr_supported_features & ~ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
     
     @property
     def native_target_temperature(self) -> float | None:
@@ -753,19 +817,21 @@ class DamperThermostat(RestoreClimate):
         return None
 
     @property
-    def extra_restore_state_data(self) -> ClimateExtraStoredData:
+    def extra_restore_state_data(self) -> DamperThermostatStoredData:
         """Save every setpoint, not just the ones visible in the current mode.
 
         The default only stores low/high while the range feature is active and
         the single target only when it is shown, so switching modes and
         restarting would reset the hidden setpoints to their setup values.
+        Also saves the mode turn_on resumes.
         """
-        return ClimateExtraStoredData(
+        return DamperThermostatStoredData(
             native_current_temperature=self._attr_native_current_temperature,
             native_target_temperature=self._attr_native_target_temperature,
             native_target_temperature_high=self._attr_native_target_temperature_high,
             native_target_temperature_low=self._attr_native_target_temperature_low,
             native_temperature_unit=self.native_temperature_unit,
+            last_on_hvac_mode=self._last_on_hvac_mode,
         )
 
     @property
@@ -807,10 +873,16 @@ class DamperThermostat(RestoreClimate):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the diagnostic state attributes."""
+        # Tolerances are °F differences; show them in the unit HA is set to
+        unit = self.hass.config.units.temperature_unit
         return {
             "actuator_switch": "Open" if self._is_actuator_open() else "Close",
-            "cold_tolerance": self._cold_tolerance,
-            "hot_tolerance": self._hot_tolerance,
+            "cold_tolerance": round(
+                TemperatureDeltaConverter.convert(self._cold_tolerance, self.native_temperature_unit, unit), 2
+            ),
+            "hot_tolerance": round(
+                TemperatureDeltaConverter.convert(self._hot_tolerance, self.native_temperature_unit, unit), 2
+            ),
         }
 
     @property

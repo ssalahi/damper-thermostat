@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    EntityCategory,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant, callback, Event, EventStateChangedData
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
@@ -50,10 +54,12 @@ async def async_setup_entry(
         CONF_HOT_TOLERANCE, config.get(CONF_HOT_TOLERANCE, DEFAULT_TOLERANCE)
     )
 
+    # Tolerances are stored in °F; show them in the system's unit.
+    display_unit = hass.config.units.temperature_unit
     async_add_entities([
         DamperThermostatActuatorSensor(entry_id, actuator_switch_entity_ids),
-        DamperThermostatColdToleranceSensor(entry_id, cold_tolerance),
-        DamperThermostatHotToleranceSensor(entry_id, hot_tolerance),
+        DamperThermostatColdToleranceSensor(entry_id, cold_tolerance, display_unit),
+        DamperThermostatHotToleranceSensor(entry_id, hot_tolerance, display_unit),
     ])
 
 
@@ -62,6 +68,7 @@ class DamperThermostatActuatorSensor(SensorEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
+    _attr_should_poll = False
 
     def __init__(self, entry_id: str, actuator_switch_entity_ids: list[str]) -> None:
         """Initialize the actuator status sensor."""
@@ -122,15 +129,23 @@ class DamperThermostatColdToleranceSensor(SensorEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
+    _attr_should_poll = False
 
-    def __init__(self, entry_id: str, cold_tolerance: float) -> None:
+    def __init__(
+        self, entry_id: str, cold_tolerance: float, display_unit: str
+    ) -> None:
         """Initialize the cold tolerance sensor."""
         self._entry_id = entry_id
         self._attr_unique_id = f"{DOMAIN}_{entry_id}_cold_tolerance"
         self._attr_name = "Cold Tolerance"
         self._attr_native_value = cold_tolerance
         self._attr_icon = "mdi:thermometer-chevron-down"
-        self._attr_state_class = "measurement"
+        # A fixed setting: no state class, so no long-term statistics.
+        # Stored as a °F difference; Home Assistant shows it in its own unit.
+        self._attr_device_class = SensorDeviceClass.TEMPERATURE_DELTA
+        self._attr_native_unit_of_measurement = UnitOfTemperature.FAHRENHEIT
+        self._attr_suggested_unit_of_measurement = display_unit
+        self._attr_suggested_display_precision = 2
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -145,15 +160,23 @@ class DamperThermostatHotToleranceSensor(SensorEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
+    _attr_should_poll = False
 
-    def __init__(self, entry_id: str, hot_tolerance: float) -> None:
+    def __init__(
+        self, entry_id: str, hot_tolerance: float, display_unit: str
+    ) -> None:
         """Initialize the hot tolerance sensor."""
         self._entry_id = entry_id
         self._attr_unique_id = f"{DOMAIN}_{entry_id}_hot_tolerance"
         self._attr_name = "Hot Tolerance"
         self._attr_native_value = hot_tolerance
         self._attr_icon = "mdi:thermometer-chevron-up"
-        self._attr_state_class = "measurement"
+        # A fixed setting: no state class, so no long-term statistics.
+        # Stored as a °F difference; Home Assistant shows it in its own unit.
+        self._attr_device_class = SensorDeviceClass.TEMPERATURE_DELTA
+        self._attr_native_unit_of_measurement = UnitOfTemperature.FAHRENHEIT
+        self._attr_suggested_unit_of_measurement = display_unit
+        self._attr_suggested_display_precision = 2
 
     @property
     def device_info(self) -> DeviceInfo:

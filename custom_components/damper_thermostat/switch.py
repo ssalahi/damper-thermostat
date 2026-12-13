@@ -49,6 +49,7 @@ class DamperThermostatReverseSwitch(SwitchEntity, RestoreEntity):
 
     _attr_entity_category = EntityCategory.CONFIG
     _attr_has_entity_name = True
+    _attr_should_poll = False
 
     def __init__(self, entry_id: str, initial_value: bool) -> None:
         """Initialize the switch."""
